@@ -1,0 +1,6 @@
+{
+  // Everything, including the Firestore adapters. Needs firebase and firebase-admin
+  // installed; CI runs this in a temp folder (see .github/workflows/ci.yml).
+  "extends": "./tsconfig.json",
+  "exclude": []
+}

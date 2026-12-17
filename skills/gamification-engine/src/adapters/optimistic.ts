@@ -31,10 +31,11 @@ export interface OptimisticBackend {
   /**
    * Overwrite an existing record ONLY IF its stored version still equals
    * `expectedVersion`. Return false on a version mismatch (someone wrote first).
-   * `next.version` is already `expectedVersion + 1`.
-   *   SQL:   UPDATE … SET data = :next WHERE user = :id AND version = :expected
+   * Store `next.version` as given; don't compute `expectedVersion + 1` (`emitMany`
+   * advances it once per event, and a replayed `eventId` leaves it unchanged).
+   *   SQL:   UPDATE … SET data = :next, version = :nextVersion WHERE user = :id AND version = :expected
    *   Mongo: updateOne({ _id: id, 'state.version': expected }, { $set: { state: next } })
-   *   Dynamo: ConditionExpression 'version = :expected'
+   *   Dynamo: set the item's version too, with ConditionExpression 'version = :expected'
    */
   write(userId: string, next: GamificationState, expectedVersion: number): Promise<boolean>;
 }

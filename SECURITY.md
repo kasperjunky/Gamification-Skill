@@ -7,8 +7,8 @@ only.
 
 | Version        | Supported |
 | -------------- | --------- |
-| latest `0.3.x` | ✅        |
-| < 0.3          | ❌        |
+| latest `0.4.x` | ✅        |
+| < 0.4          | ❌        |
 
 ## Reporting a vulnerability
 

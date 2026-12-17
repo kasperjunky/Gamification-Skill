@@ -50,20 +50,21 @@ Three inputs define behavior, all data — no code changes to tune rewards:
 
 ## Wiring it into your app
 
-1. **Pick a storage adapter for your database, and construct the engine once**
-   (module scope or a context provider), not per render. The engine is identical
-   across databases — only the adapter changes.
+1. **Pick a storage adapter for your database, and construct the engine once, in
+   trusted server code** (module scope of a Cloud Function or API route) — never in
+   the browser. The engine is identical across databases — only the adapter changes.
 
-   Firebase / Firestore (note: the Firestore adapter is imported from its own path,
-   so non-Firebase users never pull in the `firebase` peer dependency):
+   Firebase / Firestore, on the server (the Firestore adapters are imported from
+   their own paths, so other users never pull in the Firebase peer dependencies):
 
 ```ts
 import { GamificationEngine } from './gamification-engine/src';
-import { FirestoreAdapter } from './gamification-engine/src/adapters/firestore';
+import { AdminFirestoreAdapter } from './gamification-engine/src/adapters/firestore-admin';
 import { config } from './gamification-engine/examples/config.example'; // or your own
-import { getFirestore } from 'firebase/firestore';
+import { initializeApp } from 'firebase-admin/app';
 
-export const engine = new GamificationEngine(config, new FirestoreAdapter(getFirestore()));
+initializeApp(); // once per server process, before the first emit
+export const engine = new GamificationEngine(config, new AdminFirestoreAdapter());
 ```
 
    Any other database (Postgres, Mongo, DynamoDB, Prisma, Supabase, …) via the
@@ -112,6 +113,11 @@ if (award.streak?.changed) showStreak(award.streak.current);
 const state = await engine.getState(uid); // points, xp, level, badges, streak, trackers
 ```
 
+   A streak is only rewritten when the user is next active, so the *stored* count
+   stays high after they lapse. `getState` already shows a lapsed streak as 0; if you
+   render the stored doc directly, get the number to show from
+   `currentStreak(doc.streak, timezone, Date.now())`.
+
 Use `trackerProgress(rule, state)` to get `{ completed, total, percent, done }`
 for a progress bar.
 
@@ -122,7 +128,10 @@ First-time awards must fire **exactly once**, even if the event double-fires
 `grantLog`: a rule with `once: true` records its `onceKey` and never fires again.
 
 - One-time-ever: `{ on: 'item.created', once: true, onceKey: 'first_item', points: 25 }`
-- Once per distinct thing: `onceKey: '{subjectId}'` (e.g. reward each unique item once)
+- Once per distinct thing: `onceKey: 'created:{subjectId}'` (e.g. reward each unique item
+  once). The event must carry a `subjectId`; `emit` throws if it's missing.
+- Give every `once` rule its **own** key. Rules that share one block each other, so start
+  per-subject keys with the action (`created:`, `shared:`). `validateConfig` rejects clashes.
 - Repeatable: omit `once` (e.g. `{ on: 'item.created', points: 5, counter: 'items_created' }`)
 
 A single event type can have **both** a `once` rule and a repeatable rule — the
@@ -202,7 +211,7 @@ table; all writes go through your server, where `engine.emit` runs.
 - **Rate-limit farmable rules** with `maxPerDay` (needs a rule `id`): `{ id: 'share', on: 'item.shared', points: 8, maxPerDay: 5 }` caps the reward at 5/day; excess emits are skipped and listed in `award.rateLimited`.
 - **Idempotency** via `eventId` (above) stops retries from double-counting.
 - **Server time** is trusted by default (streaks can't be clock-spoofed).
-- **`validateConfig(config)`** catches authoring mistakes (dangling refs, duplicate ids, unreachable badges) — the engine runs it at construction and throws, so a broken config fails fast instead of silently misbehaving in production.
+- **`validateConfig(config)`** catches authoring mistakes (dangling refs, duplicate ids, clashing once keys, bad timezones and numbers, unreachable badges) — the engine runs it at construction and throws, so a broken config fails fast instead of silently misbehaving in production.
 
 **Granting streak freezes.** A freeze bridges one missed day. Grant them with an
 `addFreezes` rule — `{ on: 'streak.freeze_earned', addFreezes: 1 }` — and bound

@@ -13,6 +13,14 @@ export function levelForXp(xp: number, thresholds: number[]): number {
   return level;
 }
 
+/**
+ * Own-property check for maps keyed by caller-supplied ids, so "constructor" isn't
+ * mistaken for an id already seen. (Object.hasOwn would need an ES2022 lib.)
+ */
+export function hasKey(map: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(map, key);
+}
+
 /** Evaluate a (possibly nested) badge condition against current state. */
 export function evalCondition(cond: BadgeCondition, state: GamificationState): boolean {
   switch (cond.kind) {
@@ -29,7 +37,7 @@ export function evalCondition(cond: BadgeCondition, state: GamificationState): b
     case 'tracker':
       return state.trackers[cond.tracker]?.completedAt != null;
     case 'grant':
-      return state.grantLog[cond.key] != null;
+      return hasKey(state.grantLog, cond.key);
     case 'all':
       return cond.of.every((c) => evalCondition(c, state));
     case 'any':

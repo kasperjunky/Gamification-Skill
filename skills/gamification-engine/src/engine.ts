@@ -5,10 +5,11 @@ import type {
   GamificationEvent,
   GamificationState,
   StorageAdapter,
+  Timestamp,
   TrackerState,
 } from './types';
-import { evalCondition, levelForXp } from './rules';
-import { dayInTimezone, updateStreak } from './streak';
+import { evalCondition, hasKey, levelForXp } from './rules';
+import { currentStreak, dayInTimezone, updateStreak } from './streak';
 import { validateConfig } from './validate';
 import { emptyAward, mergeAwards } from './awards';
 
@@ -40,9 +41,24 @@ function completeStepInternal(state: GamificationState, trackerId: string, step:
   if (!st.steps.includes(step)) st.steps.push(step);
 }
 
+const SUBJECT_TOKEN = '{subjectId}';
+
 function resolveOnceKey(rule: { on: string; onceKey?: string }, event: GamificationEvent): string {
   const raw = rule.onceKey ?? rule.on;
-  return raw.replace('{subjectId}', event.subjectId ?? 'none');
+  if (!raw.includes(SUBJECT_TOKEN)) return raw;
+  // Without a subject every event would share one key, so only the first would ever award.
+  if (!event.subjectId) {
+    throw new Error(`Event "${event.type}" needs a subjectId: a "once" rule for it uses onceKey "${raw}"`);
+  }
+  return raw.split(SUBJECT_TOKEN).join(event.subjectId);
+}
+
+/**
+ * Record a caller-supplied id (subjectId, eventId) as an own property. Plain
+ * assignment would lose "__proto__". Read these maps with `hasKey`.
+ */
+function record(map: Record<string, Timestamp>, key: string, at: Timestamp): void {
+  Object.defineProperty(map, key, { value: at, writable: true, enumerable: true, configurable: true });
 }
 
 const DEFAULT_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24h
@@ -138,7 +154,7 @@ export function applyEvent(
   // 0. Replay guard: a repeated eventId is a no-op, making every rule (not just
   //    `once` rules) safe against retries and offline-queue replays. State is
   //    returned unchanged — no version bump — so a replay is truly inert.
-  if (event.eventId != null && draft.processedEvents[event.eventId] != null) {
+  if (event.eventId != null && hasKey(draft.processedEvents, event.eventId)) {
     return { state: draft, award: { ...emptyAward(), deduped: true } };
   }
 
@@ -153,7 +169,7 @@ export function applyEvent(
     let dedupeKey: string | null = null;
     if (rule.once) {
       dedupeKey = resolveOnceKey(rule, event);
-      if (draft.grantLog[dedupeKey] != null) continue; // already granted — skip entirely
+      if (hasKey(draft.grantLog, dedupeKey)) continue; // already granted — skip entirely
     }
 
     // Anti-abuse: cap awards per local day. Requires an id (enforced by validateConfig).
@@ -190,7 +206,7 @@ export function applyEvent(
       draft.streak.freezes = next;
       if (granted > 0) award.freezesGranted = (award.freezesGranted ?? 0) + granted;
     }
-    if (dedupeKey) draft.grantLog[dedupeKey] = at;
+    if (dedupeKey) record(draft.grantLog, dedupeKey, at);
   }
 
   // 2. Streak, if this event is the configured activity trigger.
@@ -216,7 +232,7 @@ export function applyEvent(
 
   // 4. Remember this eventId (bounded by TTL) so a later replay is a no-op.
   if (event.eventId != null) {
-    draft.processedEvents[event.eventId] = at;
+    record(draft.processedEvents, event.eventId, at);
     pruneProcessed(draft.processedEvents, at, config.idempotencyTtlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS);
   }
 
@@ -287,8 +303,14 @@ export class GamificationEngine {
     });
   }
 
-  /** Complete a progress-tracker step directly (equivalent to an event with completesStep). */
+  /**
+   * Complete a progress-tracker step directly (equivalent to an event with completesStep).
+   * Rejects if the tracker or step isn't in the config.
+   */
   async completeStep(userId: string, trackerId: string, step: string): Promise<AppliedAward> {
+    const tracker = this.config.trackers?.find((t) => t.id === trackerId);
+    if (!tracker) throw new Error(`completeStep: unknown tracker "${trackerId}"`);
+    if (!tracker.steps.includes(step)) throw new Error(`completeStep: step "${step}" is not declared in tracker "${trackerId}"`);
     const now = Date.now();
     return this.store.update(userId, (current) => {
       const draft = structuredClone(current ?? this.fresh());
@@ -303,8 +325,18 @@ export class GamificationEngine {
     });
   }
 
-  /** Current state for rendering. Returns a fresh (unsaved) state for new users. */
-  async getState(userId: string): Promise<GamificationState> {
-    return (await this.store.load(userId)) ?? this.fresh();
+  /**
+   * Current state for rendering. Returns a fresh (unsaved) state for new users.
+   *
+   * The stored streak only changes when the user is next active, so a lapsed one
+   * still holds its old count. Here `streak.current` reads 0 once the streak can no
+   * longer be continued as of `at` (default: now). If you render the stored record
+   * directly (e.g. `onSnapshot`), use `currentStreak` for the same result.
+   */
+  async getState(userId: string, at: Timestamp = Date.now()): Promise<GamificationState> {
+    const state = (await this.store.load(userId)) ?? this.fresh();
+    if (!this.config.streak) return state;
+    const current = currentStreak(state.streak, this.config.streak.timezone, at);
+    return { ...state, streak: { ...state.streak, current } };
   }
 }

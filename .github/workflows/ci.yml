@@ -18,3 +18,12 @@ jobs:
       # non-verified orgs), so run the tooling via npx instead of `npm install`.
       - name: Tests
         run: npx --yes tsx@4.16.0 skills/gamification-engine/test.ts
+      # Installs into a temp copy, so the repo itself still has no package.json.
+      - name: Typecheck (including the Firestore adapters)
+        run: |
+          mkdir "$RUNNER_TEMP/typecheck"
+          cp -r skills tsconfig.json tsconfig.all.json "$RUNNER_TEMP/typecheck/"
+          cd "$RUNNER_TEMP/typecheck"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund --ignore-scripts typescript@7.0.2 @types/node@26.6.12 firebase@13.5.1 firebase-admin@14.7.0
+          npx tsc -p tsconfig.all.json

@@ -116,7 +116,9 @@ export interface EventRule {
   once?: boolean;
   /**
    * Dedupe key template for `once`. A constant like "first_item" fires on the
-   * very first matching event ever; "{subjectId}" fires once per distinct subject.
+   * very first matching event ever; "created:{subjectId}" fires once per distinct
+   * subject (the event must then carry a subjectId, or emit throws). Give each rule
+   * its own key: rules that share one block each other.
    * Note: a per-subject key grows `grantLog` by one entry per subject forever —
    * for high-cardinality events, prefer domain-level dedup. `validateConfig` warns.
    */

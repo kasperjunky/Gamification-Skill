@@ -1,8 +1,10 @@
 import { GamificationEngine } from './src/engine';
 import { MemoryAdapter } from './src/adapters/memory';
-import { OptimisticAdapter, type OptimisticBackend } from './src/adapters/optimistic';
+import { OptimisticAdapter, OptimisticConflictError, type OptimisticBackend } from './src/adapters/optimistic';
 import { validateConfig } from './src/validate';
 import { mergeAwards } from './src/awards';
+import { currentStreak } from './src/streak';
+import { trackerProgress } from './src/rules';
 import type { GamificationConfig, GamificationState } from './src/types';
 import { config } from './examples/config.example';
 
@@ -22,6 +24,10 @@ function check(name: string, cond: boolean) {
 function noonJerusalem(dateStr: string): number {
   // 09:00 UTC is noon-ish in Jerusalem across DST; good enough for day bucketing.
   return new Date(`${dateStr}T09:00:00Z`).getTime();
+}
+
+async function rejects(p: Promise<unknown>, pattern: RegExp): Promise<boolean> {
+  return p.then(() => false, (e) => pattern.test(String(e)));
 }
 
 async function main() {
@@ -94,7 +100,7 @@ async function main() {
       const date = `2026-02-${String(d).padStart(2, '0')}`;
       lastAward = await engine.emit(uid, { type: 'session.open', at: noonJerusalem(date) });
     }
-    const state = await engine.getState(uid);
+    const state = await engine.getState(uid, noonJerusalem('2026-02-07'));
     check('7 consecutive days -> streak 7', state.streak.current === 7);
     check('week_warrior badge earned at streak 7', lastAward!.badgesEarned.includes('week_warrior'));
     // 7 days * 5 xp = 35, + week_warrior badge 40 xp = 75 xp -> level 1 still (<100). Verify no false level up.
@@ -291,6 +297,127 @@ async function main() {
     check('mergeAwards spans levelUp (1 -> 4)', m.levelUp?.from === 1 && m.levelUp?.to === 4);
     check('mergeAwards sums freezes granted', m.freezesGranted === 1);
     check('mergeAwards deduped only when all inputs deduped', mergeAwards({ points: 0, xp: 0, badgesEarned: [], trackerCompleted: [], deduped: true }, { points: 0, xp: 0, badgesEarned: [], trackerCompleted: [], deduped: true }).deduped === true);
+  }
+
+  // ---- 14. A lapsed streak reads 0, even though the stored count is kept --
+  {
+    const cfg: GamificationConfig = {
+      streak: { on: 'open', timezone: 'UTC' },
+      events: [{ on: 'buy_freeze', addFreezes: 1 }],
+    };
+    const store = new MemoryAdapter();
+    const engine = new GamificationEngine(cfg, store, { trustEventTime: true });
+    const uid = 'u14';
+    for (const d of ['01', '02', '03']) await engine.emit(uid, { type: 'open', at: noonJerusalem(`2026-06-${d}`) });
+    const shown = async (day: string) => (await engine.getState(uid, noonJerusalem(day))).streak.current;
+    check('streak shows on the day it was last extended', (await shown('2026-06-03')) === 3);
+    check('streak still shows the next day, before any activity', (await shown('2026-06-04')) === 3);
+    check('streak shows 0 once a day was missed', (await shown('2026-06-05')) === 0);
+    const raw = (await store.load(uid))!.streak;
+    check('the stored record is untouched by reading', raw.current === 3);
+    check('currentStreak gives the same answer from the stored record', currentStreak(raw, 'UTC', noonJerusalem('2026-06-05')) === 0);
+    await engine.emit(uid, { type: 'buy_freeze', at: noonJerusalem('2026-06-03') });
+    check('a freeze that covers the missed day keeps the streak showing', (await shown('2026-06-05')) === 3);
+    check('one freeze does not cover two missed days', (await shown('2026-06-06')) === 0);
+    const back = await engine.emit(uid, { type: 'open', at: noonJerusalem('2026-06-06') });
+    check('...and the next activity agrees by restarting at 1', back.streak?.current === 1);
+    check('a new user has streak 0', (await engine.getState('nobody')).streak.current === 0);
+  }
+
+  // ---- 15. `once` per subject: needs a subject, any id is safe -----------
+  {
+    const cfg: GamificationConfig = {
+      events: [
+        { on: 'created', once: true, onceKey: '{subjectId}', points: 10 },
+        { on: 'shared', once: true, onceKey: 'shared:{subjectId}', points: 10 },
+        { on: 'ping', points: 1 },
+      ],
+    };
+    const engine = new GamificationEngine(cfg, new MemoryAdapter());
+    const uid = 'u15';
+    check('a missing subjectId is an error', await rejects(engine.emit(uid, { type: 'created' }), /needs a subjectId/));
+    check('...and leaves nothing behind', (await engine.getState(uid)).version === 0);
+    check('events without a per-subject rule need no subjectId', (await engine.emit(uid, { type: 'ping' })).points === 1);
+    const pts = async (type: string, subjectId: string) => (await engine.emit(uid, { type, subjectId })).points;
+    check('distinct keys: creating and sharing one item both award', (await pts('created', 'x')) === 10 && (await pts('shared', 'x')) === 10);
+    for (const id of ['constructor', '__proto__', '$&']) {
+      check(`subjectId "${id}" awards once, then never again`, (await pts('created', id)) === 10 && (await pts('created', id)) === 0);
+      const first = await engine.emit(uid, { type: 'ping', eventId: id });
+      const replay = await engine.emit(uid, { type: 'ping', eventId: id });
+      check(`eventId "${id}" counts once, then is a replay`, first.points === 1 && replay.deduped === true);
+    }
+  }
+
+  // ---- 16. validateConfig: once-key clashes, timezones, numbers ----------
+  {
+    const errs = (c: unknown) => validateConfig(c as GamificationConfig).errors;
+    const once = (on: string, onceKey?: string) => ({ on, once: true, onceKey, points: 1 });
+    check('two once rules on one event with one key are rejected', errs({ events: [once('a'), once('a')] }).some((e) => e.includes('can never award')));
+    check('a per-subject key shared across events is rejected', errs({ events: [once('a', '{subjectId}'), once('b', '{subjectId}')] }).some((e) => e.includes('blocks the other')));
+    const shared = validateConfig({ events: [once('photo', 'first_media'), once('video', 'first_media')] });
+    check('a constant key shared across events is only a warning', shared.errors.length === 0 && shared.warnings.some((w) => w.includes('first_media')));
+    check('distinct once keys pass', errs({ events: [once('a', 'k1'), once('a', 'k2'), once('b')] }).length === 0);
+    check('a misspelled streak timezone is rejected', errs({ streak: { on: 'open', timezone: 'Asia/Jerusalm' } }).some((e) => e.includes('Asia/Jerusalm')));
+    check('a misspelled rate-limit timezone is rejected', errs({ timezone: 'Nowhere/City' }).some((e) => e.includes('Nowhere/City')));
+    check('non-numeric rewards are rejected', errs({ events: [{ on: 'a', points: NaN }, { on: 'a', xp: '5' }] }).length === 2);
+    check('a fractional maxPerDay is rejected', errs({ events: [{ id: 'r', on: 'a', maxPerDay: 1.5 }] }).length === 1);
+    check('a badge without a condition is reported, not a crash', errs({ badges: [{ id: 'x' }] }).some((e) => e.includes('missing condition')));
+    check('a badge threshold must be a number', errs({ badges: [{ id: 'x', when: { kind: 'xp' } }] }).length === 1);
+  }
+
+  // ---- 17. completeStep and `any` conditions ------------------------------
+  {
+    const cfg: GamificationConfig = {
+      trackers: [{ id: 'setup', steps: ['a', 'b'], points: 20 }],
+      badges: [{ id: 'either', when: { kind: 'any', of: [{ kind: 'points', gte: 1000 }, { kind: 'tracker', tracker: 'setup' }] } }],
+    };
+    const engine = new GamificationEngine(cfg, new MemoryAdapter());
+    const uid = 'u17';
+    const first = await engine.completeStep(uid, 'setup', 'a');
+    check('completeStep: a partial tracker awards nothing yet', first.points === 0 && first.trackerCompleted.length === 0);
+    check('trackerProgress reports 50%', trackerProgress(cfg.trackers![0], await engine.getState(uid)).percent === 50);
+    const last = await engine.completeStep(uid, 'setup', 'b');
+    check('completeStep: the last step pays the bonus', last.points === 20 && last.trackerCompleted.includes('setup'));
+    check('`any` badge is earned when one branch is met', last.badgesEarned.includes('either'));
+    check('completeStep: repeating a step pays nothing', (await engine.completeStep(uid, 'setup', 'b')).points === 0);
+    check('completeStep rejects an unknown tracker', await rejects(engine.completeStep(uid, 'typo', 'a'), /unknown tracker "typo"/));
+    check('completeStep rejects an unknown step', await rejects(engine.completeStep(uid, 'setup', 'zzz'), /step "zzz"/));
+  }
+
+  // ---- 18. Adapters: the documented SQL pattern, conflicts, isolation -----
+  {
+    const cfg: GamificationConfig = { events: [{ on: 'a', points: 5 }] };
+    // A table with a separate version column: SET data, version = next.version WHERE version = expected.
+    const rows = new Map<string, { data: GamificationState; version: number }>();
+    const sql: OptimisticBackend = {
+      async read(uid) { return structuredClone(rows.get(uid)?.data ?? null); },
+      async create(uid, next) {
+        if (rows.has(uid)) return false;
+        rows.set(uid, { data: structuredClone(next), version: next.version });
+        return true;
+      },
+      async write(uid, next, expected) {
+        if (rows.get(uid)?.version !== expected) return false;
+        rows.set(uid, { data: structuredClone(next), version: next.version });
+        return true;
+      },
+    };
+    const engine = new GamificationEngine(cfg, new OptimisticAdapter(sql));
+    const uid = 'u18';
+    await engine.emit(uid, { type: 'a', eventId: 'k' });
+    await engine.emitMany(uid, [{ type: 'a' }, { type: 'a' }, { type: 'a' }]);
+    await engine.emit(uid, { type: 'a', eventId: 'k' }); // replay
+    await engine.emit(uid, { type: 'a' });
+    check('version column: emit, emitMany, replay and emit all commit (25 pts)', (await engine.getState(uid)).points === 25);
+
+    const busy = new GamificationEngine(cfg, new OptimisticAdapter({ ...sql, write: async () => false }, { maxRetries: 3 }));
+    const conflict = await busy.emit(uid, { type: 'a' }).catch((e) => e);
+    check('endless contention gives up with OptimisticConflictError', conflict instanceof OptimisticConflictError);
+
+    const mem = new GamificationEngine(cfg, new MemoryAdapter());
+    await mem.emit(uid, { type: 'a' });
+    (await mem.getState(uid)).points = 9999;
+    check('editing the result of getState does not change the stored record', (await mem.getState(uid)).points === 5);
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
