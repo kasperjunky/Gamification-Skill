@@ -8,7 +8,7 @@ import type {
   Timestamp,
   TrackerState,
 } from './types';
-import { evalCondition, levelForXp } from './rules';
+import { evalCondition, hasKey, levelForXp } from './rules';
 import { currentStreak, dayInTimezone, updateStreak } from './streak';
 import { validateConfig } from './validate';
 import { emptyAward, mergeAwards } from './awards';
@@ -55,8 +55,7 @@ function resolveOnceKey(rule: { on: string; onceKey?: string }, event: Gamificat
 
 /**
  * Record a caller-supplied id (subjectId, eventId) as an own property. Plain
- * assignment would lose "__proto__"; reads use Object.hasOwn for the same reason,
- * so an id like "constructor" isn't mistaken for one already seen.
+ * assignment would lose "__proto__". Read these maps with `hasKey`.
  */
 function record(map: Record<string, Timestamp>, key: string, at: Timestamp): void {
   Object.defineProperty(map, key, { value: at, writable: true, enumerable: true, configurable: true });
@@ -155,7 +154,7 @@ export function applyEvent(
   // 0. Replay guard: a repeated eventId is a no-op, making every rule (not just
   //    `once` rules) safe against retries and offline-queue replays. State is
   //    returned unchanged — no version bump — so a replay is truly inert.
-  if (event.eventId != null && Object.hasOwn(draft.processedEvents, event.eventId)) {
+  if (event.eventId != null && hasKey(draft.processedEvents, event.eventId)) {
     return { state: draft, award: { ...emptyAward(), deduped: true } };
   }
 
@@ -170,7 +169,7 @@ export function applyEvent(
     let dedupeKey: string | null = null;
     if (rule.once) {
       dedupeKey = resolveOnceKey(rule, event);
-      if (Object.hasOwn(draft.grantLog, dedupeKey)) continue; // already granted — skip entirely
+      if (hasKey(draft.grantLog, dedupeKey)) continue; // already granted — skip entirely
     }
 
     // Anti-abuse: cap awards per local day. Requires an id (enforced by validateConfig).
