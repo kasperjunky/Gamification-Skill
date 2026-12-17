@@ -8,7 +8,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 _Nothing yet._
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-17
 
 Fixes for configs and integrations that looked right but quietly misbehaved. Stored
 data is unchanged; read **Upgrading** before you update.
