@@ -8,6 +8,43 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 _Nothing yet._
 
+## [0.4.0] - Unreleased
+
+Fixes for configs and integrations that looked right but quietly misbehaved. Stored
+data is unchanged; read **Upgrading** before you update.
+
+### Upgrading
+
+- The engine now **refuses to start** with a config that has clashing `once` keys, an
+  invalid timezone, or rewards and limits that aren't valid numbers. Run
+  `validateConfig(config)` first. If you rename a `once` key to fix a clash, users who
+  already earned that reward can earn it once more under the new key.
+- `emit` **throws** when a rule's `onceKey` contains `{subjectId}` and the event has none.
+  Before, all such events counted as one subject and only the first paid.
+- `completeStep` **rejects** a tracker or step that isn't in the config.
+- `getState` returns `streak.current: 0` for a lapsed streak.
+- SQL or DynamoDB backends written from the old docs, with a separate `version` column,
+  must also set it on every write (see Fixed).
+
+### Added
+
+- `currentStreak(streak, timezone, at)` — the streak to show for a stored record.
+- `getState(userId, at?)` takes the time to evaluate the streak at (default: now).
+- `validateConfig` checks `once` keys, timezones, numbers and missing badge conditions.
+- CI typechecks the whole skill, including both Firestore adapters. 39 more behavior
+  checks (96 in all).
+
+### Fixed
+
+- **The main setup example used the browser Firestore adapter**, against the guide's own
+  security advice. It now shows `AdminFirestoreAdapter` in server code.
+- **The documented SQL never updated the `version` column**, so a user's events started
+  failing after the first few. The SQL and DynamoDB examples now set it.
+- A lapsed streak no longer shows its old count.
+- Ids such as `constructor` are no longer mistaken for ones already seen.
+- `MemoryAdapter.load` returns a copy, so editing the result can't change stored data.
+- CONTRIBUTING no longer mentions `npm` scripts that don't exist.
+
 ## [0.3.2] - 2026-11-10
 
 ### Added
@@ -108,7 +145,8 @@ Initial release.
 - **Tests:** 48 behavior checks in `test.ts` (incl. concurrency and anti-spoof),
   wired into CI.
 
-[Unreleased]: https://github.com/kasperjunky/Gamification-Skill/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/kasperjunky/Gamification-Skill/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kasperjunky/Gamification-Skill/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/kasperjunky/Gamification-Skill/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/kasperjunky/Gamification-Skill/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kasperjunky/Gamification-Skill/compare/v0.2.0...v0.3.0

@@ -8,7 +8,8 @@ export class MemoryAdapter implements StorageAdapter {
   private readonly data = new Map<string, GamificationState>();
 
   async load(userId: string): Promise<GamificationState | null> {
-    return this.data.get(userId) ?? null;
+    // A copy, as a real database would return: callers can't edit the stored record.
+    return structuredClone(this.data.get(userId) ?? null);
   }
 
   async update<R>(

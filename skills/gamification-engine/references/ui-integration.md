@@ -43,7 +43,9 @@ progress bar** to the next threshold, **points**, and the **streak** with a flam
 - XP-to-next-level: find the next entry in `levels.thresholds` above `state.xp`;
   the bar is `(xp - prevThreshold) / (nextThreshold - prevThreshold)`. At max
   level, show a full bar or a "max" state.
-- Streak: show `state.streak.current` with the flame; consider dimming it if the
+- Streak: show the count with the flame. From `engine.getState` use `state.streak.current`;
+  from the stored record (e.g. `onSnapshot`) use `currentStreak(state.streak, timezone,
+  Date.now())`, because the stored count stays high after a lapse. Consider dimming it if the
   user hasn't acted today (compare `streak.lastActiveDay` to today in your tz).
 
 ## Pattern 2 — rewards modal ("how am I doing / how do I earn more?")

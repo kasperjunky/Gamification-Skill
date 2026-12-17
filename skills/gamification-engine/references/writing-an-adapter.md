@@ -83,12 +83,17 @@ Concrete conditional-write per store (all return "did it apply?"):
 
 | Store    | `create` (insert-if-absent)              | `write` (compare-and-set on version)                                             |
 | -------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| SQL      | `INSERT … ON CONFLICT DO NOTHING`        | `UPDATE … SET data=:next WHERE user=:id AND version=:expected` (rowCount === 1)   |
+| SQL      | `INSERT … ON CONFLICT DO NOTHING`        | `UPDATE … SET data=:next, version=:nextVersion WHERE user=:id AND version=:expected` (rowCount === 1) |
 | Mongo    | `insertOne` (catch dup-key → false)      | `updateOne({_id:id, 'state.version':expected}, {$set:{state:next}})` (matched===1)|
-| DynamoDB | `PutItem` w/ `attribute_not_exists(pk)`  | `UpdateItem` w/ `ConditionExpression 'version = :expected'` (catch condition-fail)|
+| DynamoDB | `PutItem` w/ `attribute_not_exists(pk)`  | `UpdateItem` that also sets `version`, w/ `ConditionExpression 'version = :expected'` (catch condition-fail)|
 
-`next.version` is already `expectedVersion + 1` — you only need to *check* the old
-value, not compute the new one.
+If `version` is its own column or attribute, set it to `next.version` in `create` **and**
+on every `write`. Leave it out and the check stops matching, so that user's events fail.
+Store `next.version` as given rather than computing `expectedVersion + 1`: `emitMany`
+advances it once per event, and a replayed `eventId` leaves it unchanged.
+
+MySQL: count *matched* rows, not *changed* rows. A replay writes back identical data, and
+a changed-rows count of 0 would look like a conflict.
 
 ## Checklist before you ship an adapter
 

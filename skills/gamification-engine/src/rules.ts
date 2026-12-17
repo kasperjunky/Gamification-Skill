@@ -29,7 +29,7 @@ export function evalCondition(cond: BadgeCondition, state: GamificationState): b
     case 'tracker':
       return state.trackers[cond.tracker]?.completedAt != null;
     case 'grant':
-      return state.grantLog[cond.key] != null;
+      return Object.hasOwn(state.grantLog, cond.key);
     case 'all':
       return cond.of.every((c) => evalCondition(c, state));
     case 'any':

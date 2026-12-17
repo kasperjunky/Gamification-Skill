@@ -13,15 +13,17 @@ npx tsx skills/gamification-engine/test.ts                       # behavior spec
 npx -p typescript -p @types/node tsc --noEmit -p tsconfig.json   # typecheck
 ```
 
-The test run must pass — CI runs it (via `npx`) on every push and pull request. No
+Both must pass — CI runs the tests and typechecks everything, the Firestore adapters
+included, on every push to `main` and every pull request. No
 build step is required; the engine is plain TypeScript consumed from source.
 
 The skill's source lives under **`skills/gamification-engine/`** (`src/`, `references/`,
 `examples/`, `test.ts`); the `src/...` paths below are relative to that folder.
 
-> The Firestore adapter (`src/adapters/firestore.ts`) has a `firebase` peer
-> dependency and is excluded from the default typecheck. If you change it, run
-> `npm install firebase` and `npx tsc --noEmit skills/gamification-engine/src/adapters/firestore.ts` locally.
+> The Firestore adapters (`src/adapters/firestore*.ts`) need `firebase` / `firebase-admin`,
+> so the default typecheck leaves them out. CI checks them with `tsconfig.all.json`. To do
+> the same locally, copy the repo to a temp folder, install the packages listed in
+> `.github/workflows/ci.yml` there, and run `npx tsc -p tsconfig.all.json`.
 
 ## Architecture in one minute
 
@@ -70,7 +72,7 @@ to change.
 ## Pull requests
 
 1. Fork and branch from `main`.
-2. Make the change **plus tests**; run `npm test` and `npm run typecheck`.
+2. Make the change **plus tests**; run both commands above.
 3. Keep the diff focused — one logical change per PR.
 4. Open the PR with a clear description of the behavior change and why.
 

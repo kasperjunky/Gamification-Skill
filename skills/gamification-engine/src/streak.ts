@@ -24,6 +24,16 @@ export function dayDifference(a: string, b: string): number {
   return Math.round((bu - au) / 86_400_000);
 }
 
+/**
+ * The streak to show as of `at`: the stored count while the user can still continue
+ * it (active today or yesterday, or enough freezes for the days missed), else 0.
+ */
+export function currentStreak(streak: StreakState, timezone: string, at: number): number {
+  if (streak.lastActiveDay === null) return 0;
+  const missed = dayDifference(streak.lastActiveDay, dayInTimezone(at, timezone)) - 1;
+  return missed > streak.freezes ? 0 : streak.current;
+}
+
 export interface StreakResult {
   streak: StreakState;
   changed: boolean;

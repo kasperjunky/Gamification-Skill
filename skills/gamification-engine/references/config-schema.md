@@ -17,7 +17,7 @@ changing streak rules never requires touching engine code — edit the config.
 | `schemaVersion` | `number`        | Stamped onto new state; bump when you migrate stored data. |
 
 Run `validateConfig(config)` to catch mistakes (dangling refs, duplicate ids,
-unreachable badges) before shipping — it returns `{ errors, warnings }`. The
+clashing once keys, invalid timezones or numbers, unreachable badges) before shipping — it returns `{ errors, warnings }`. The
 engine runs it at construction and **throws on any error**; pass
 `{ validate: false }` to the constructor to skip.
 
@@ -43,11 +43,18 @@ Multiple rules may match the same event type; all matching rules apply in order.
 back to `on`) in the state's `grantLog` and skips entirely on any later match.
 
 - `onceKey: 'first_item'` — fires on the first matching event **ever**.
-- `onceKey: '{subjectId}'` — fires **once per distinct `subjectId`**. The
-  `{subjectId}` token is replaced by the event's `subjectId` at emit time.
+- `onceKey: 'created:{subjectId}'` — fires **once per distinct `subjectId`**. The
+  `{subjectId}` token is replaced by the event's `subjectId` at emit time; `emit`
+  throws if the event has none.
   ⚠️ This grows `grantLog` by one permanent entry per subject — fine for modest
   cardinality, but for high-volume events prefer domain-level dedup (a flag on
   the item itself). `validateConfig` warns about this.
+
+Give each `once` rule its own key: all rules share one ledger, so two rules with the
+same key block each other. `validateConfig` rejects the same key twice on one event, and
+a per-subject key shared between events (start it with the action: `created:{subjectId}`,
+`shared:{subjectId}`). A constant key shared between events is only a warning, because
+"first photo *or* video" can be what you want.
 
 **`maxPerDay` (rate limiting).** Caps how many times a repeatable rule awards per
 local day (bucketed in `config.timezone` → `streak.timezone` → UTC). Over the cap
@@ -102,8 +109,8 @@ bonus pushes XP over a threshold can immediately unlock a further badge or level
 | `xp`     | `number?`  | XP bonus on completion. |
 
 Complete steps by emitting events with `completesStep`, or directly via
-`engine.completeStep(userId, trackerId, step)`. Completion bonuses fire once —
-re-completing a step is a no-op. Read progress with `trackerProgress(rule, state)`.
+`engine.completeStep(userId, trackerId, step)`, which rejects a tracker or step that isn't
+in the config. Completion bonuses fire once — re-completing a step is a no-op. Read progress with `trackerProgress(rule, state)`.
 
 ## `StreakConfig`
 
@@ -119,6 +126,10 @@ Freezes (`state.streak.freezes`) let a user bridge a missed day; the engine spen
 them automatically. Grant them with an `addFreezes` event rule — e.g.
 `{ on: 'streak.freeze_earned', addFreezes: 1 }` fired when a user earns or buys one
 — and cap accumulation with `maxFreezes`.
+
+`state.streak.current` in storage changes only when the user is next active, so it stays
+high after a lapse. `engine.getState` shows a lapsed streak as 0; for a stored record you
+read yourself, use `currentStreak(streak, timezone, Date.now())`.
 
 ## `LevelConfig`
 
