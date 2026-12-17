@@ -44,9 +44,12 @@ The engine is **plain TypeScript with zero runtime dependencies**, so it works i
 project regardless of which AI editor you use — the Claude Code plugin is just one
 delivery mechanism.
 
-> **Note:** Cursor added a plugin system in 2.5, but it currently can't add a *custom*
-> plugin marketplace, so the `/plugin marketplace add` command above is Claude-Code-only.
-> In Cursor (or anywhere) use the engine as a library instead:
+**As a skill in Cursor:** Cursor's docs say it also
+[loads skills from `.claude/skills/`](https://cursor.com/docs/skills), so copy
+`skills/gamification-engine/` into your project's `.claude/skills/`. The `/plugin`
+commands above are for Claude Code, and this repo isn't packaged as a Cursor plugin.
+
+**As a library, in any editor:**
 
 ```bash
 # add the engine to your project (git subtree keeps it updatable)
