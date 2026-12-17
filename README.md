@@ -88,13 +88,15 @@ This repo is a Claude Code plugin. The skill itself lives under
 
 ## Quick start (contributors)
 
-No install step and no `package.json` — run the tooling with `npx`:
+There is no `package.json`. The tests need no install; the typecheck needs two packages,
+which go into the git-ignored `node_modules/`:
 
 ```bash
 # behavior spec
 npx tsx skills/gamification-engine/test.ts
 # typecheck
-npx -p typescript -p @types/node tsc --noEmit -p tsconfig.json
+npm install --prefix . --no-save --no-package-lock typescript @types/node
+npx tsc -p tsconfig.json
 ```
 
 Wire it into an app (paths relative to the skill folder, `skills/gamification-engine/`):

@@ -43,7 +43,8 @@ data is unchanged; read **Upgrading** before you update.
 - A lapsed streak no longer shows its old count.
 - Ids such as `constructor` are no longer mistaken for ones already seen.
 - `MemoryAdapter.load` returns a copy, so editing the result can't change stored data.
-- CONTRIBUTING no longer mentions `npm` scripts that don't exist.
+- The documented typecheck command works on a fresh clone, and CONTRIBUTING no longer
+  mentions `npm` scripts that don't exist.
 
 ## [0.3.2] - 2026-11-10
 

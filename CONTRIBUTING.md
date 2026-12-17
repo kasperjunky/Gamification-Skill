@@ -6,11 +6,15 @@ focused library — contributions that keep it tight and well-tested are very we
 ## Development setup
 
 There is **no `package.json`** (the plugin directory refuses lockfile-based installs
-for non-verified orgs), so run the tooling with `npx`:
+for non-verified orgs). The tests need no install; the typecheck needs two packages, which
+go into the git-ignored `node_modules/`:
 
 ```bash
-npx tsx skills/gamification-engine/test.ts                       # behavior spec
-npx -p typescript -p @types/node tsc --noEmit -p tsconfig.json   # typecheck
+# behavior spec
+npx tsx skills/gamification-engine/test.ts
+# typecheck
+npm install --prefix . --no-save --no-package-lock typescript @types/node
+npx tsc -p tsconfig.json
 ```
 
 Both must pass — CI runs the tests and typechecks everything, the Firestore adapters
@@ -21,9 +25,8 @@ The skill's source lives under **`skills/gamification-engine/`** (`src/`, `refer
 `examples/`, `test.ts`); the `src/...` paths below are relative to that folder.
 
 > The Firestore adapters (`src/adapters/firestore*.ts`) need `firebase` / `firebase-admin`,
-> so the default typecheck leaves them out. CI checks them with `tsconfig.all.json`. To do
-> the same locally, copy the repo to a temp folder, install the packages listed in
-> `.github/workflows/ci.yml` there, and run `npx tsc -p tsconfig.all.json`.
+> so the default typecheck leaves them out. To include them, as CI does, add those two
+> packages to the install command and run `npx tsc -p tsconfig.all.json`.
 
 ## Architecture in one minute
 
@@ -72,7 +75,7 @@ to change.
 ## Pull requests
 
 1. Fork and branch from `main`.
-2. Make the change **plus tests**; run both commands above.
+2. Make the change **plus tests**; run the tests and the typecheck above.
 3. Keep the diff focused — one logical change per PR.
 4. Open the PR with a clear description of the behavior change and why.
 
